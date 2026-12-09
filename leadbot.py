@@ -515,7 +515,9 @@ class LeadBot:
             if vdps:
                 self._log(res, f"SRP ok: {page.url} ({len(vdps)} vehicle links)")
                 return page.url, vdps
-            self._log(res, "  no vehicle links here")
+            snippet = (self._safe_eval(page.main_frame, "() => (document.title + ' | ' + (document.body ? document.body.innerText : '')).replace(/\\s+/g, ' ').slice(0, 160)") or "")
+            self._log(res, f"  no vehicle links here (page: {snippet})")
+            self._shot(page, res, "no-vehicles")
         return None
 
     # ---- step 3: VDP links on SRP -------------------------------------- #
@@ -612,20 +614,28 @@ class LeadBot:
                     page.locator(c["sel"]).first.evaluate("e => e.click()")
                 except PWError:
                     continue
-            page.wait_for_timeout(2500)
-            target = page
-            if len(ctx.pages) > n_pages:  # opened in a new tab
-                target = ctx.pages[-1]
-                self._settle(target)
-            elif page.url != url_before:
-                self._settle(page)
-            forms = self._candidate_forms(target)
+            target, forms = page, []
+            for t in range(9):  # popups are often injected/animated in after the click; poll up to ~9s
+                page.wait_for_timeout(1000)
+                if len(ctx.pages) > n_pages:  # opened in a new tab
+                    target = ctx.pages[-1]
+                    self._settle(target)
+                elif page.url.split("#")[0] != url_before.split("#")[0]:
+                    self._settle(page)
+                forms = self._candidate_forms(target)
+                if forms:
+                    break
+                if t == 4 and target is page:  # nothing yet: click once more via JS (some sites ignore synthetic mouse clicks)
+                    try:
+                        page.locator(c["sel"]).first.evaluate("e => e.click()")
+                    except PWError:
+                        pass
             if forms:
                 self._log(res, f"lead form visible after CTA (score {forms[0][0]:.0f})")
                 return target, forms[0][1], forms[0][2]
             if target is not page:
                 target.close()
-            elif page.url != url_before:
+            elif page.url.split("#")[0] != url_before.split("#")[0]:
                 self._goto(page, url_before)
         if best_inline:
             self._log(res, f"falling back to inline form (score {best_inline[0]:.0f})")
