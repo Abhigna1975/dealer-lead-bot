@@ -94,7 +94,20 @@ Result: **12/12**.
 
 **Final run with the current code (single unattended run, `python leadbot.py -f tests/real_sites.txt -q`):**
 
-FINAL_RESULTS_TABLE
+**Result: 6/10 confirmed.**
+
+| Dealer site | Result | Vehicle | Evidence / reason |
+|---|---|---|---|
+| longotoyota.com | ✅ confirmed | 2027 Toyota Corolla LE | message: Thank You! |
+| fisherhonda.com | ⚠️ submitted, unconfirmed | NEW 2026 Honda Ridgeline RTL AWD | submitted but no on-page confirmation message was detected |
+| gardenstatehonda.com | ✅ confirmed | 2026 Honda Civic LX | message: Thank You! |
+| classichondaofmidland.com | ❌ failed | 2026 Honda Accord LX | site rejected the submission: We have marked your submission as spam and have not sent it through! |
+| galpinhonda.com | ✅ confirmed | New 2027 Honda Civic Sedan LX | retried with fallback email testlead.inquiry@mailinator.com after: There was a problem with your submission. Please review the fields below.; form closed after  |
+| autoparkhonda.com | ✅ confirmed | 2026 Honda Accord LX Front-Wheel Drive | form closed after successful POST; redirected to https://www.autoparkhonda.com/form/confirm.htm?formId=inventory-lead-default&pageAlias=INVENTORY_LEAD_DEFAULT&f |
+| folsomlakehonda.com | ❌ failed | – | blocked by the site's bot protection (security check page); not bypassed by design |
+| hendrickcars.com | ✅ confirmed | 2025 Chevrolet Express Commercial Cutaway 1WT | form closed after successful POST; redirected to https://www.hendrickcars.com/form/confirm.htm?formId=hendrickautogroup_inventory_lead_eprice_2&pageAlias=INVENT |
+| beachford.com | ✅ confirmed | 2026 Ford Maverick XL | message: Thank You! |
+| rich-ford.com | ❌ failed | New 2026 Ford F-150 XL 2WD SuperCab 6.5' Box | no usable lead form found on vehicle details pages |
 
 ### How real-site testing changed the code
 
