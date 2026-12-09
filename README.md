@@ -63,13 +63,13 @@ Each run writes `runs/<host>-<time>/`, which contains screenshots of every step 
 
 ## What I tested
 
-### 1. Offline mock suite: 12 scenarios
+### 1. Offline mock suite: 13 scenarios
 
 ```bash
 python tests/run_mock_tests.py        # add -v for step logs
 ```
 
-It serves 12 mock dealership sites on localhost. Several of them reproduce exactly what broke on a real site during testing, so those regressions stay covered. A scenario passes only if the tool's verdict is right **and** the mock server received (or didn't receive) a lead containing "Test", "Lead" and the test email.
+It serves 13 mock dealership sites on localhost. Several of them reproduce exactly what broke on a real site during testing, so those regressions stay covered. A scenario passes only if the tool's verdict is right **and** the mock server received (or didn't receive) a lead containing "Test", "Lead" and the test email.
 
 | Mock | Exercises | Expected |
 |---|---|---|
@@ -85,8 +85,9 @@ It serves 12 mock dealership sites on localhost. Several of them reproduce exact
 | juliet | *Real Classic Honda of Midland pattern:* first and last name share the placeholder "Enter your name"; spam check if first == last or submitted too fast | confirmed |
 | kilo | Site rejects every email and re-renders the form with "There was a problem with your submission" | **failed**, reason = rejected (after one retry) |
 | lima | *Real Galpin Honda pattern:* rejects `@example.com` ("The email address entered is invalid") but accepts other domains | confirmed, after one retry with the backup email |
+| mike | *Real Toyota SmartPath pattern (Toyota of Greensboro):* "Unlock Price" form whose confirmation is "$525 savings unlocked!" plus a personal sales code | confirmed |
 
-Result: **12/12**.
+Result: **13/13**.
 
 ### 2. Real dealership sites
 
@@ -109,6 +110,32 @@ Result: **12/12**.
 | beachford.com | ✅ confirmed | 2026 Ford Maverick XL | message: Thank You! |
 | rich-ford.com | ❌ failed | New 2026 Ford F-150 XL 2WD SuperCab 6.5' Box | no usable lead form found on vehicle details pages |
 
+### 3. Fresh-site validation: 10 dealers the tool had never seen
+
+To check that the tool generalises, rather than being tuned to the sites I debugged on, I ran it once, unattended, on 10 new dealerships (`tests/fresh_sites.txt`) after all the fixes above.
+
+**First pass: 7/10 confirmed.**
+
+| Dealer site | Result | Vehicle | Evidence / reason |
+|---|---|---|---|
+| toyotaofgreensboro.com | ⚠️ submitted, unconfirmed | New 2027 Toyota Camry LE Front-Wheel Drive LE | submitted but no on-page confirmation message was detected |
+| thehyundaistore.net | ✅ confirmed | New / 2026 / Hyundai Palisade XRT Pro | message: We have received your information and a representative will contact you shortly. We promise to respond to you as quickly as we can. |
+| russmilneford.com | ❌ failed | – | blocked by the site's bot protection (security check page); not bypassed by design |
+| gulfcoastford.com | ✅ confirmed | 2026 Ford Mustang EcoBoost Premium RWD Automa | message: Thank you, your information has been received and a dealer representative will contact you soon! |
+| fitzmallmazdaannapolis.com | ✅ confirmed | 2026 MAZDA3 SEDAN 2.5 S | message: Thank You! |
+| browningmazda.com | ✅ confirmed | NEW 2026 MAZDA3 SEDAN 2.5 S SELECT SPORT | form closed after successful POST; redirected to https://www.browningmazda.com/thank-you-for-your-interest/?type=new&sd_leadId=87798D29-A305-435F-8E26 |
+| jclewismazda.com | ✅ confirmed | NEW 2026 MAZDA CX-70 3.3 TURBO PREMIUM AWD | redirected to https://www.jclewismazda.com/thank-you-for-your-interest/?type=new&sd_leadId=E31B6D35-243B-4AD6-96A6-CD1D369468CA&sd_formId=10&sd_events |
+| fivestarforddallas.com | ✅ confirmed | New 2026 Ford F-150 Black Widow Supercharged | retried with fallback email testlead.inquiry@mailinator.com after: There was a problem with your submission. Please review the fields below.
+First Nam |
+| seattlehyundai.com | ✅ confirmed | New / 2025 / Hyundai Sonata SEL Convenience | message: We have received your information and a representative will contact you shortly. We promise to respond to you as quickly as we can. |
+| markmazdascottsdale.com | ⚠️ submitted, unconfirmed | 2026 MAZDA CX-5 2.5 S PREFERRED AWD AWD AUTOM | submitted but no on-page confirmation message was detected |
+
+One general gap showed up. On Toyota SmartPath sites (Toyota of Greensboro), the lead was accepted, but the confirmation reads "$525 savings unlocked!" with a personal sales code, wording the tool didn't recognise. I added it, with the `mike` mock as a regression test, and re-ran only that site:
+
+| Dealer site | Result | Vehicle | Evidence / reason |
+|---|---|---|---|
+| toyotaofgreensboro.com | ✅ confirmed | New 2027 Toyota Camry LE Front-Wheel Drive LE | message: $525 savings unlocked! |
+
 ### How real-site testing changed the code
 
 I ran the tool on real sites, read each failure's log and screenshots, reproduced the problem as a mock, fixed it, and re-ran. The bugs this caught:
@@ -120,6 +147,7 @@ I ran the tool on real sites, read each failure's log and screenshots, reproduce
 - **The site rejected `@example.com` (Galpin).** Its form re-render was misread as "form closed". Errors that appear after submit are now reported as a rejection.
 - **Test email choice.** Switching the default to a disposable inbox fixed Galpin but made 4 other sites (DealerOn and Dealer Inspire) silently drop the lead. A full run fell to 3/10. I read the step logs and screenshots, confirmed the form was filled correctly and only the domain differed, and moved to `example.com` plus a one-time backup email when a site explicitly rejects it.
 - **Analytics POSTs counted as evidence.** Requests to Facebook and socialtk were treated as proof of submission. They're now ignored.
+- **Toyota SmartPath confirmations (Greensboro, fresh-site run).** "Savings unlocked!" and personal sales codes are now recognised as confirmation.
 - **Cloudflare bot check (Folsom).** It used to time out after about 100 s with a vague error. It's now detected in seconds and reported clearly.
 
 ## How I built this
