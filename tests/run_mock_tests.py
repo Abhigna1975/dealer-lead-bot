@@ -28,8 +28,9 @@ SITES = {
     "hotel":   (8708, False, "Lead POST succeeds but the form just disappears with no message -> must be 'submitted_unconfirmed', not success"),
     "india":   (8709, False, "Inventory behind a Cloudflare-style 'Just a moment...' bot check -> fail fast with a clear reason, never bypass"),
     "juliet":  (8710, True,  "Real Midland pattern: first/last share placeholder 'Enter your name'; site marks spam if first==last or submitted <1.5s after load"),
-    "kilo":    (8711, False, "Real Galpin pattern: site rejects the email and re-renders the form with 'There was a problem with your submission' -> must report rejected"),
+    "kilo":    (8711, False, "Site rejects every email and re-renders the form with 'There was a problem with your submission' -> must report rejected"),
     "lima":    (8712, True,  "Site rejects @example.com with 'email address entered is invalid' but accepts other domains -> one retry with the fallback email"),
+    "mike":    (8713, True,  "Real Toyota SmartPath pattern (Toyota of Greensboro): 'Unlock Price' form; confirmation is '$525 savings unlocked!' + personal sales code"),
     "echo":    (8705, True,  "Query-param SRP, form-less JS widget, two-step form (Next -> Submit)"),
 }
 LEADS = []

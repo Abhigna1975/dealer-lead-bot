@@ -1,0 +1,11 @@
+<html><head><meta charset="utf-8"></head><body><h1>2027 Camry LE</h1>
+<p>Unlock exclusive savings on this vehicle.</p><button id="u">Unlock Price</button>
+<div id="m" style="display:none;position:fixed;top:5%;left:25%;background:#fff;padding:20px">
+<form id="f"><label for="a">First Name</label><input id="a" name="textInput First Name"><label for="b">Last Name</label><input id="b" name="textInput Last Name">
+<label for="c">Email</label><input id="c" name="textInput Email"><label for="z">ZIP</label><input id="z" name="textInput ZIP"><input type="tel" name="tel">
+<button type="submit">Reveal Price</button></form></div>
+<script>
+u.onclick=()=>{m.style.display='block'};
+f.onsubmit=async e=>{e.preventDefault(); const r=await fetch('/api/lead',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(f)))});
+ if(r.ok) m.innerHTML='<h2>$525 savings unlocked!</h2><p>Your personal Toyota of Mike SmartPath Sales code: 7WTO20</p><a href="#">Return to Page</a>'; };
+</script></body></html>

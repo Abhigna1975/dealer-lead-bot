@@ -103,7 +103,8 @@ SUCCESS_TEXT = re.compile(
     r"thank\s?you|thanks\b|has been (sent|submitted|received)|have received|we('ve| have) received|"
     r"successfully (sent|submitted)|submission (was )?successful|request (was |has been )?(sent|submitted|received)|"
     r"message (was |has been )?sent|we('ll| will) (be in touch|contact you|get back|reach out|respond)|"
-    r"someone will (contact|reach|be in touch)|a (representative|member of our team) will",
+    r"someone will (contact|reach|be in touch)|a (representative|member of our team) will|"
+    r"(savings|price|pricing|offer|deal)s? (have |has )?(been )?unlocked|your (personal )?.{0,40}(sales|confirmation) code",
     re.I,
 )
 SUCCESS_URL = re.compile(r"thank|confirm|success|submitted", re.I)
