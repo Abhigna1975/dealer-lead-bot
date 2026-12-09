@@ -90,8 +90,8 @@ VDP_HREF = [
 CTA_TEXT = re.compile(
     r"check availability|confirm availability|availability|get (an? |my |your |today'?s |best |internet )?e-?price|"
     r"\be-?price\b|request (more )?info|request (a )?quote|get (a )?quote|ask (a )?question|contact (us|dealer|seller)|"
-    r"inquire|i'?m interested|unlock (the )?price|get (more )?details|request (a )?price|email (us|dealer)|send (a )?message|"
-    r"lock in|today'?s price|more info|price options|best price|instant price|get (my|the|this) (deal|price)|get this offer",
+    r"inquire|i['’]?m interested|unlock (the )?price|get (more )?details|request (a )?price|email (us|dealer)|send (a )?message|"
+    r"lock in|today['’]?s (price|offer|deal)|more info|price options|best price|instant price|get (my|the|this|today['’]?s) (deal|price|offer)|get this offer",
     re.I,
 )
 CTA_NEG = re.compile(r"don'?t|no thanks|track price|trade|apply|financ|credit|pre-?qual|payment|calculat|test drive|schedule|chat|text us|call|share|print|compare|save", re.I)
@@ -109,6 +109,7 @@ ERROR_TEXT = re.compile(
     r"error (occurred|submitting)|something went wrong|try again|could not be (sent|submitted)",
     re.I,
 )
+LEAD_CLASS = re.compile(r"form-modal|lead-?form|eprice|get-?price|request-?info|confirm-?availability|check-?availability", re.I)
 CHAT_FRAME = re.compile(r"chat|gubagoo|carchat|podium|activengage|livep|contactatonce|messenger|intercom|drift", re.I)
 
 
@@ -154,7 +155,7 @@ JS_LINKS = """
 """
 
 JS_DISMISS = "() => {" + JS_VIS + r"""
-  const rx = /^(accept( all)?( cookies)?|i accept|agree|got it|ok(ay)?|close|no,? thanks?|no thank you|dismiss|maybe later|not now|continue|x|×|✕)$/i;
+  const rx = /^(accept( all)?( cookies)?|allow( all)?( cookies)?|i accept|agree|got it|ok(ay)?|close|no,? thanks?|no thank you|dismiss|maybe later|not now|continue|x|×|✕)$/i;
   let n = 0;
   const els = document.querySelectorAll('button, a, [role=button], [aria-label], .close, [class*="close"]');
   for (const el of els) {
@@ -283,7 +284,8 @@ JS_CTAS = "() => {" + JS_VIS + r"""
     const t = (e.innerText || e.value || e.getAttribute('aria-label') || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
     if (!t || t.length > 60) return;
     e.setAttribute('data-lb-cta', String(i));
-    out.push({sel: '[data-lb-cta="' + i + '"]', text: t, href: e.getAttribute('href') || '', tag: e.tagName.toLowerCase()});
+    out.push({sel: '[data-lb-cta="' + i + '"]', text: t, href: e.getAttribute('href') || '', tag: e.tagName.toLowerCase(),
+              cls: (e.className || '').toString() + ' ' + (e.id || '')});
   });
   return out;
 }"""
@@ -302,7 +304,8 @@ JS_ERRORS = "() => {" + JS_VIS + r"""
 }"""
 
 JS_VEHICLE_TITLE = r"""() => {
-  const h = document.querySelector('h1') || document.querySelector('h2');
+  const hs = Array.from(document.querySelectorAll('h1, h2'));
+  const h = hs.find(e => /\b(19|20)\d{2}\b/.test(e.innerText)) || hs[0];
   return h ? h.innerText.replace(/\s+/g, ' ').trim().slice(0, 150) : document.title;
 }"""
 
@@ -588,7 +591,7 @@ class LeadBot:
 
         # otherwise click a lead CTA ("Check Availability", "Get ePrice", ...)
         ctas = self._safe_eval(page.main_frame, JS_CTAS) or []
-        ctas = [c for c in ctas if CTA_TEXT.search(c["text"]) and not CTA_NEG.search(c["text"])
+        ctas = [c for c in ctas if (CTA_TEXT.search(c["text"]) or LEAD_CLASS.search(c.get("cls", ""))) and not CTA_NEG.search(c["text"])
                 and not re.match(r"^(tel|mailto|sms):", c["href"], re.I)]
         ctas.sort(key=lambda c: (0 if re.search(r"availab|e-?price|request|quote|inquir|question|more info|lock in|today'?s price", c["text"], re.I) else 1,
                                  0 if c["tag"] == "button" or not c["href"] or c["href"].startswith("#") else 1))
