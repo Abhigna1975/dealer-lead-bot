@@ -63,13 +63,13 @@ Each run writes `runs/<host>-<time>/`, which contains screenshots of every step 
 
 ## What I tested
 
-### 1. Offline mock suite: 11 scenarios
+### 1. Offline mock suite: 12 scenarios
 
 ```bash
 python tests/run_mock_tests.py        # add -v for step logs
 ```
 
-It serves 11 mock dealership sites on localhost. Several of them reproduce exactly what broke on a real site during testing, so those regressions stay covered. A scenario passes only if the tool's verdict is right **and** the mock server received (or didn't receive) a lead containing "Test", "Lead" and the test email.
+It serves 12 mock dealership sites on localhost. Several of them reproduce exactly what broke on a real site during testing, so those regressions stay covered. A scenario passes only if the tool's verdict is right **and** the mock server received (or didn't receive) a lead containing "Test", "Lead" and the test email.
 
 | Mock | Exercises | Expected |
 |---|---|---|
