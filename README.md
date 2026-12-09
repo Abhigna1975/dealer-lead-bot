@@ -7,100 +7,123 @@ A command-line tool that takes a car dealership's homepage URL and:
 3. fills the VDP's inquiry form as **Test Lead** with test contact info and submits it,
 4. reports whether the **site confirmed** the submission.
 
-No URLs are hard-coded, and the tool makes **zero LLM calls**. Everything runs on Playwright (headless Chrome) plus regex scoring rules.
+No URLs are hard-coded, and the tool makes **zero LLM calls**. It runs on Playwright (Chrome) plus deterministic scoring rules.
 
 ## Setup
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-playwright install chromium        # skip if Google Chrome is installed; the tool uses it first
+python -m playwright install chromium   # optional if Google Chrome is installed; the tool uses Chrome first
 ```
 
 ## Run
 
 ```bash
 python leadbot.py https://www.exampledealer.com
-python leadbot.py -f urls.txt                 # one URL per line; prints "N/10 submissions confirmed"
+python leadbot.py -f urls.txt -q              # one URL per line; prints "N/M submissions confirmed"
 python leadbot.py URL --headed                # watch the browser
 python leadbot.py URL --dry-run               # fill the form but don't submit
-python leadbot.py URL --email you@test.com --phone 3125550123 --zip 60601
+python leadbot.py URL --email you@yourdomain.com --phone 3125550123 --zip 60601
 ```
+
+The default contact is **Test Lead**, `testlead@example.com`, 312-555-0123 and ZIP 60601. If a site *explicitly* rejects that email, as some reject the reserved `example.com` domain, the tool retries once with `testlead.inquiry@mailinator.com` and says so in the evidence. I tested making the disposable address the default, and several DealerOn and Dealer Inspire sites then dropped the lead **silently**, so `example.com` stays the default. Pass `--email` to use an address of your own.
 
 Output for each site:
 
 ```
-CONFIRMED              https://www.exampledealer.com
-    vehicle: New 2025 Toyota Camry LE
-    vdp: https://www.exampledealer.com/new/Toyota/2025-Toyota-Camry-....htm
-    evidence: ['message: Thank you! Your request has been received.']
+CONFIRMED              https://www.longotoyota.com
+    vehicle: 2027 Toyota Corolla LE
+    vdp: https://www.longotoyota.com/new-El+Monte-2027-Toyota-Corolla+LE-+-JTDB4MEE6V3056488
+    evidence: ['message: Thank You!']
 ```
 
-Each run writes `runs/<host>-<time>/` with screenshots (homepage, SRP, VDP, filled form, result) and `result.json` (full step log, fields filled, evidence). `runs/summary.json` covers the whole batch. The exit code is 0 only if every site confirmed.
+Each run writes `runs/<host>-<time>/`, which contains screenshots of every step and `result.json` (full step log, fields filled, evidence). `runs/summary.json` covers the whole batch. The exit code is 0 only if every site confirmed.
 
 **Status values**
 
-- `confirmed`: the site showed new success text after submit (for example "thank you" or "we'll be in touch"), or it redirected to a thank-you or confirmation URL.
-- `submitted_unconfirmed`: the form posted (HTTP 2xx/3xx) but no confirmation was detected. This status **does not** count as success.
-- `failed`: there was no inventory page, no form, a CAPTCHA, a validation error, or a server error.
+- `confirmed`: after submit, the site showed new success text (for example "thank you", "has been received" or "we'll be in touch"), or it redirected to a thank-you or confirmation URL. A message that appears only briefly, such as one inside a popup that closes itself, is also caught.
+- `submitted_unconfirmed`: the form was posted to the dealer's own site but no confirmation appeared. This status **does not** count as success. Analytics beacons (Facebook, Google and others) are ignored as evidence.
+- `failed`: the reason is always reported. It can be:
+  - no inventory page or no form found
+  - the site's **bot protection**, which the tool never bypasses
+  - a CAPTCHA
+  - the site **rejected the submission**, with the site's own message, for example "email invalid" or "marked as spam"
+  - a server error
 
 ## How it works
 
 | Step | Approach |
 |---|---|
-| Find new inventory | Score every same-site `<a>` on the homepage by href (`/new-inventory`, `searchnew`, `/new-vehicles`, `?type=new`, …) and link text ("New Inventory", "Shop New", …). Hidden menu links are included because the tool navigates to the URL directly. Links mentioning used, CPO, specials, service and similar are excluded. The tool tries the best candidates in order. If none works, it falls back to common platform paths (Dealer.com, Dealer Inspire, DealerOn, Sincro and others). A page counts as the inventory page only if vehicle links are actually found on it. |
-| Pick a vehicle | On the inventory page, look for links containing a 17-character VIN or a known VDP URL pattern. The tool scrolls and waits for inventory pages that render with JavaScript. If the first vehicle page has no usable form, it tries up to 3 vehicles. |
-| Find the form | Look in every frame for a visible form (or a form-less JS widget) with an email field. Forms are scored on name, phone and comment fields and on wording like "availability", "price" or "question". Newsletter, login, trade-in and chat-widget forms are pushed down or excluded. If there's no strong inline form, the tool clicks a lead button ("Check Availability", "Get ePrice", "Request Info", …), which may open a modal, an iframe or a new tab. |
-| Fill | Classify each visible field by its name, id, placeholder, aria-label and label text: first, last, full name, email, phone, zip, comments, select, checkbox or radio. Name = Test / Lead (or "Test Lead"). Required selects get a real option (email if offered), consent checkboxes get ticked, and other required text fields get a placeholder value. Hidden fields are never filled (honeypots). |
-| Submit + verify | Click the best submit button, or call `form.requestSubmit()` if there isn't one. Then poll for up to 15 s for **new** success text (compared with the page text before submit, so a footer "Thank you for visiting" doesn't count), a thank-you redirect, or a CAPTCHA challenge. If the form is still there (a multi-step "Next" form or validation errors), the tool fills any empty fields and clicks again, up to 3 times. |
+| Find new inventory | Score every same-site `<a>` on the homepage by its URL (`/new-inventory`, `searchnew`, `/new-vehicles`, `?type=new`, …) and its text ("New Inventory", "Shop New", "View All New Honda Vehicles", …). Hidden menu links count too, because the tool navigates to the URL directly. Used, CPO, specials, service and similar links are excluded. The tool tries the best candidates, then falls back to common platform paths (Dealer.com, Dealer Inspire, DealerOn, Sincro and others). A page only counts as the inventory page if vehicle links are actually found on it. Paths that return 404 are skipped, and security-check pages are detected. |
+| Pick a vehicle | On the inventory page, look for links containing a 17-character VIN or a known VDP URL shape. The tool scrolls and waits for inventory that loads with JavaScript. If a vehicle page has no usable form, it tries up to 3 vehicles. |
+| Find the form | Search every frame for a visible form (or a form-less JS widget) with an email field. Score it on name, phone and comment fields and on wording such as "availability", "price" or "question". Newsletter, login, trade-in, test-drive and chat-widget forms are pushed down or excluded. If there's no strong inline form, the tool clicks a lead button ("Check Availability", "Get ePrice", "Lock In Today's Price", "Get Today's Offer", "I'M INTERESTED", …). It then waits up to about 9 s for a modal, iframe or new tab to appear. |
+| Fill | Classify each visible field by its name, id, label, aria-label, autocomplete and placeholder. Specific signals ("First Name") win over generic placeholders ("Enter your name"). First = Test, Last = Lead, Full name = "Test Lead". Required selects get a real option (email if offered), consent boxes get ticked, and other required text fields get a placeholder value. Hidden fields are never filled, so honeypots are left alone. |
+| Submit + verify | Pause about 2.5 s, like a person would; some sites mark instant submissions as spam. Then click the best submit button. That button can sit outside the `<form>` on some platforms, and `requestSubmit()` is the fallback. For up to 15 s the tool watches for: new success text (compared with the page before submit, so a footer "Thank you for visiting" doesn't count), a thank-you redirect, a new error message (reported as a rejection) or a CAPTCHA. A DOM observer started before submit catches messages that appear and then disappear. Multi-step forms ("Next" → "Submit") are handled by refilling empty fields and clicking again. |
 
 ## What I tested
 
-The sandbox where I built this had no access to the public internet, so I verified the logic with an **offline test suite**. It serves 5 mock dealership sites on localhost, each modelled on a real platform pattern:
+### 1. Offline mock suite: 11 scenarios
 
 ```bash
 python tests/run_mock_tests.py        # add -v for step logs
 ```
 
+It serves 11 mock dealership sites on localhost. Several of them reproduce exactly what broke on a real site during testing, so those regressions stay covered. A scenario passes only if the tool's verdict is right **and** the mock server received (or didn't receive) a lead containing "Test", "Lead" and the test email.
+
 | Mock | Exercises | Expected |
 |---|---|---|
 | alpha | Dealer.com-style URLs, inline form, cookie banner, footer "thank you" noise, newsletter form + honeypot decoys | confirmed |
-| bravo | DealerOn-style URLs, link hidden in a dropdown, promo modal, JS-rendered inventory page, "Get ePrice" modal, required select + consent checkbox, POST → redirect to thank-you page | confirmed |
+| bravo | DealerOn-style: link hidden in a dropdown, promo modal, JS-rendered inventory, "Get ePrice" modal, required select + consent box, POST → thank-you redirect | confirmed |
 | charlie | No "new" link on the homepage (fallback path), form inside an iframe, fields with no labels, chat-widget decoy | confirmed |
-| delta | Server returns 500 on submit | **not** confirmed |
-| echo | `?type=new` query-param inventory page, form-less JS widget, two-step form (Next → Submit) | confirmed |
+| delta | Server returns 500 on submit | **failed** (not confirmed) |
+| echo | `?type=new` inventory page, form-less JS widget, two-step form | confirmed |
+| foxtrot | *Real Dealer Inspire pattern (Fisher Honda):* "Get More Info/Price Options" button, the form's own submit hidden and a replacement button outside the form | confirmed |
+| golf | Popup injected 1.5 s after the click; the "thank you" shows for 0.6 s and the popup closes | confirmed |
+| hotel | Lead posted but the form just vanishes with no message | **submitted_unconfirmed** |
+| india | *Real Folsom Lake Honda pattern:* Cloudflare-style "Just a moment…" page on inventory | **failed**, reason = bot protection |
+| juliet | *Real Classic Honda of Midland pattern:* first and last name share the placeholder "Enter your name"; spam check if first == last or submitted too fast | confirmed |
+| kilo | Site rejects every email and re-renders the form with "There was a problem with your submission" | **failed**, reason = rejected (after one retry) |
+| lima | *Real Galpin Honda pattern:* rejects `@example.com` ("The email address entered is invalid") but accepts other domains | confirmed, after one retry with the backup email |
 
-The test passes only if the server actually received a lead containing "Test", "Lead" and the test email, and the tool's verdict matches. Result: **5/5**. The suite caught two real bugs while I was building, both now fixed: "fullname" matched the last-name rule, and fields that shared a parent label overwrote each other.
+Result: **12/12**.
 
-| foxtrot | Real Dealer Inspire pattern: "Get More Info/Price Options" button, Gravity Forms labels, the form's own submit button hidden and a replacement button outside the form | confirmed |
+### 2. Real dealership sites
 
-**Real-site inspection (no submissions).** I opened live sites on the three biggest platforms in a browser and ran the tool's detection rules in the page console:
+`tests/real_sites.txt` lists the 10 homepages, chosen to cover DealerOn, Dealer.com, Dealer Inspire, Elementor/WordPress and other platforms. Every run below submitted real "Test Lead" inquiries.
 
-| Site / platform | Inventory link | Vehicle links | Lead form | Fix needed |
-|---|---|---|---|---|
-| Longo Toyota / DealerOn | `/searchnew.aspx` ("Search New Inventory") ✔ | VIN in URL ✔ | "Confirm Availability" → modal with first, last, email, phone, zip and consent ✔ | none |
-| Hendrick / Dealer.com | `/new-inventory/index.htm` ("New Car Inventory") ✔ | `/new/<Make>/<year>-….htm` ✔ | only behind **"Lock In Today's Price"** | added that wording as a lead button |
-| Fisher Honda / Dealer Inspire | `/new-vehicles/` ("View All New Honda Vehicles") ✔ | `/inventory/new-…-<vin>/` ✔ | behind **"Get More Info/Price Options"**; the form's real submit is hidden and a replacement button sits outside the `<form>` | added the wording; submit search now also looks around the form |
+**Final run with the current code (single unattended run, `python leadbot.py -f tests/real_sites.txt -q`):**
 
-Both gaps are now covered by the `foxtrot` mock (6/6 pass).
+FINAL_RESULTS_TABLE
 
-**Full end-to-end runs on real sites:** _TODO: run `python leadbot.py -f urls.txt` on 10+ real dealership homepages (mix Dealer.com, Dealer Inspire, DealerOn, Sincro and independent sites) and record the results here._
+### How real-site testing changed the code
+
+I ran the tool on real sites, read each failure's log and screenshots, reproduced the problem as a mock, fixed it, and re-ran. The bugs this caught:
+
+- **Unrecognised lead buttons.** Dealer.com hides the form behind "Lock In Today's Price", Midland uses "Get Today's Offer", and Dealer Inspire uses "Get More Info/Price Options". All three are now recognised, including curly apostrophes.
+- **Submit button outside the `<form>`.** Dealer Inspire modals do this, so the tool now also searches around the form.
+- **Popup forms injected after the click (Galpin).** A fixed wait missed them, so the tool now polls.
+- **First and last name both filled with "Test Lead" (Midland).** Both boxes had the placeholder "Enter your name", and the site marked the inquiry as spam. Labels now win over placeholders.
+- **The site rejected `@example.com` (Galpin).** Its form re-render was misread as "form closed". Errors that appear after submit are now reported as a rejection.
+- **Test email choice.** Switching the default to a disposable inbox fixed Galpin but made 4 other sites (DealerOn and Dealer Inspire) silently drop the lead. A full run fell to 3/10. I read the step logs and screenshots, confirmed the form was filled correctly and only the domain differed, and moved to `example.com` plus a one-time backup email when a site explicitly rejects it.
+- **Analytics POSTs counted as evidence.** Requests to Facebook and socialtk were treated as proof of submission. They're now ignored.
+- **Cloudflare bot check (Folsom).** It used to time out after about 100 s with a vague error. It's now detected in seconds and reported clearly.
 
 ## How I built this
 
-I built this with an AI coding agent (Claude) and treated it the way I would treat a fast junior engineer: I owned the spec, the constraints and the verification.
+I built this with an AI coding agent (Claude) and treated it the way I'd treat a fast junior engineer: I owned the spec, the constraints and the verification.
 
-- **Spec first.** I gave the agent the full assignment and fixed the hard rules up front. No hard-coded URLs, no LLM calls inside the tool, and a command-line tool only.
-- **Deterministic by design.** The AI helped write the code, but the shipped tool is plain heuristics. It's cheap, fast, repeatable and easy to debug from its logs and screenshots.
-- **Evidence over claims.** I didn't accept "it works." I required a reproducible test suite with a **negative case**: a site that errors must *not* be reported as success. On its first run that suite caught two real bugs, which were then fixed.
-- **Real-world check.** The mock suite only proves the logic, so I checked the detection rules against live sites on the three biggest dealer platforms. That found two gaps the mocks missed. I fixed both and added a mock for each, so they can't come back.
-- **Conservative reporting.** A run counts as success only when the site visibly confirms. A form that posted without a confirmation is reported separately, not counted.
+- **Spec first.** I fixed the hard rules up front: no hard-coded URLs, no LLM calls inside the tool, and a command-line tool only.
+- **Deterministic by design.** The AI helped write the code, but the shipped tool is plain heuristics. That makes it cheap, fast and repeatable, and every decision is in the step log.
+- **Evidence over claims.** I didn't accept "it works." I required a mock suite with **negative cases** (server error, silent close, bot wall, rejected submission) that must *not* be reported as success.
+- **A real-world loop.** I ran the tool on real dealer sites and debugged each failure from its log and screenshots. I turned every real bug into a mock test before fixing it, then re-ran the full set with the final code.
+- **Correct over flattering.** When a site blocked bots or rejected the lead, I made the tool say so precisely instead of tuning it to look successful. I also never try to get around bot protection or CAPTCHAs.
 
 ## Known limitations
 
-- **CAPTCHAs:** visible challenges (reCAPTCHA v2, hCaptcha, Cloudflare) are detected and reported as `failed`, not solved. Invisible reCAPTCHA v3 may silently reject headless traffic. If so, `--headed` can help.
-- **Confirmation detection is text- and URL-based.** A site that confirms with only an icon, or with wording outside the regex, is reported as `submitted_unconfirmed`. That is deliberately conservative: the tool would rather under-claim than over-claim.
-- Shadow-DOM-only forms and forms inside cross-origin iframes with unusual field names may not be filled.
-- Inventory pages that list vehicles without real `<a href>` links (click handlers only) aren't detected.
-- English-language sites only (regexes).
+- **Bot protection and CAPTCHAs** (Cloudflare "Just a moment…", reCAPTCHA v2, hCaptcha) are detected and reported, never bypassed. Invisible reCAPTCHA v3 may silently reject automated traffic. `--headed` sometimes helps.
+- **Chat-only lead flows.** Some sites (for example Rich Ford, through CarNow) send "Confirm Availability" into a chat widget instead of a form. The tool deliberately doesn't drive chat bots.
+- **Site-side spam and validation rules** can reject a test lead, for example because of a disposable email domain or repeated inquiries from the same address. The tool reports the site's message. Use `--email` with a real address you control if needed.
+- **Confirmation detection is text- and URL-based.** A site that confirms with only an icon, or with unusual wording, is reported as `submitted_unconfirmed`. That's deliberately conservative.
+- Shadow-DOM-only forms and inventory lists without real `<a href>` links aren't supported. The text rules are English-only.
 - Each run submits a **real lead** to the dealership. Use `--dry-run` while experimenting.

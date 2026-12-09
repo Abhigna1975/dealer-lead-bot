@@ -27,7 +27,10 @@ from playwright.sync_api import Frame, Page, sync_playwright, Error as PWError
 DEFAULT_CONTACT = {
     "first": "Test",
     "last": "Lead",
-    "email": "testlead.inquiry@mailinator.com",  # public test inbox; example.com is rejected by some sites
+    "email": "testlead@example.com",
+    # used only if a site explicitly rejects the primary email (some reject example.com, others silently drop
+    # disposable domains, so example.com stays the default and this is a fallback)
+    "email_fallback": "testlead.inquiry@mailinator.com",
     "phone": "3125550123",
     "zip": "60601",
     "comments": "This is a test inquiry - please disregard. Is this vehicle still available?",
@@ -325,7 +328,7 @@ JS_VISIBLE_TEXT = "() => (document.body ? document.body.innerText : '')"
 
 JS_ERRORS = "() => {" + JS_VIS + r"""
   const out = [];
-  document.querySelectorAll('[class*=error i], [class*=invalid i], [role=alert], .help-block, [aria-live]').forEach(e => {
+  document.querySelectorAll('[class*=error i], [class*=invalid i], [class*=validation i], [class*=feedback i], [role=alert], .help-block, [aria-live]').forEach(e => {
     if (__vis(e)) { const t = (e.innerText || '').trim(); if (t && t.length < 200) out.push(t); }
   });
   document.querySelectorAll('input, textarea, select').forEach(e => {
@@ -857,25 +860,51 @@ class LeadBot:
         posts: list[tuple[str, int]] = []
         page.on("response", lambda r: posts.append((r.url, r.status)) if r.request.method == "POST" else None)
 
-        for attempt in range(3):  # multi-step forms ("Next") or one retry after validation errors
+        email_retried = False
+        notes: list[str] = []
+        stale_until = 0.0
+        for attempt in range(4):  # multi-step forms ("Next") or one retry after validation errors
             n_pages = len(page.context.pages)
             if not self._click_submit(fr, cidx, res):
                 res.status, res.error = "failed", "could not click submit"
                 return
-            verdict = self._wait_for_verdict(page, fr, cidx, before_text, before_hits, before_url, posts, res, before_errs=before_errs)
+            verdict = self._wait_for_verdict(page, fr, cidx, before_text, before_hits, before_url, posts, res,
+                                             before_errs=before_errs, stale_until=stale_until)
             if len(page.context.pages) > n_pages and verdict is None:
                 newp = page.context.pages[-1]
                 self._settle(newp)
                 verdict = self._wait_for_verdict(newp, newp.main_frame, -1, before_text, before_hits, before_url, posts, res, secs=4)
             if verdict == "confirmed":
+                res.evidence = notes + res.evidence
                 res.success, res.status = True, "confirmed"
                 self._shot(page, res, "confirmed")
                 self._log(res, f"CONFIRMED: {res.evidence}")
                 return
-            if verdict == "rejected":
+            if verdict == "email_rejected" and not email_retried and self.contact.get("email_fallback"):
+                email_retried = True
+                msg = res.evidence.pop()
+                self._log(res, f"site rejected the email ({msg}); retrying once with {self.contact['email_fallback']}")
+                self._shot(page, res, "email-rejected")
+                forms = self._candidate_forms(page)  # the form may have been re-rendered
+                if not forms:
+                    res.status, res.error = "failed", f"site rejected the submission: {msg}"
+                    return
+                fr, cidx = forms[0][1], forms[0][2]
+                saved = self.contact["email"]
+                self.contact["email"] = self.contact["email_fallback"]
+                try:
+                    res.form_fields_filled = self._fill_form(fr, cidx, res)
+                finally:
+                    self.contact["email"] = saved
+                notes.append(f"retried with fallback email {self.contact['email_fallback']} after: {msg[:120]}")
+                # errors still on screen from the first attempt count again only after a grace period,
+                # so a re-rejection is caught but a slow success isn't misread
+                stale_until = time.time() + 6
+                page.wait_for_timeout(2500)
+                continue
+            if verdict in ("rejected", "email_rejected"):
                 res.status = "failed"
-                res.error = f"site rejected the submission: {res.evidence[-1]}"
-                res.evidence = res.evidence[:-1]
+                res.error = f"site rejected the submission: {res.evidence.pop()}" + (f" ({notes[0]})" if notes else "")
                 self._shot(page, res, "rejected")
                 self._log(res, res.error)
                 return
@@ -903,11 +932,19 @@ class LeadBot:
         self._log(res, f"result: {res.status} {res.evidence}")
 
     def _lead_posts(self, posts, page_url):
-        """Successful POSTs that could be the lead itself: same site or a non-tracker host (lead vendors)."""
-        return [(u, s) for u, s in posts
-                if 200 <= s < 400 and (self._same_site(u, page_url) or not TRACKER_HOST.search(urlparse(u).netloc + urlparse(u).path))]
+        """Successful POSTs that could be the lead itself: to the dealer's own site, or to a third-party URL that
+        looks like a lead endpoint (e.g. .../leads/submit). Analytics/event beacons are never counted."""
+        out = []
+        for u, s in posts:
+            p = urlparse(u)
+            if not (200 <= s < 400) or TRACKER_HOST.search(p.netloc + p.path) or re.search(r"/events?\b|/hits/|/collect|/track", p.path, re.I):
+                continue
+            if self._same_site(u, page_url) or re.search(r"lead|inquir|enquir|submit|contact|form", p.path, re.I):
+                out.append((u, s))
+        return out
 
-    def _wait_for_verdict(self, page, fr, cidx, before_text, before_hits, before_url, posts, res, secs=15, before_errs=frozenset()):
+    def _wait_for_verdict(self, page, fr, cidx, before_text, before_hits, before_url, posts, res, secs=15,
+                          before_errs=frozenset(), stale_until=0.0):
         deadline = time.time() + secs
         while time.time() < deadline:
             page.wait_for_timeout(1000)
@@ -934,11 +971,14 @@ class LeadBot:
                     res.evidence.append(f"message (appeared after submit): {hits_seen[0][:160]}")
                     return "confirmed"
             # the site answered with an error ("invalid email", "marked as spam", "problem with your submission")
-            new_errs = [e for f in page.frames for e in (self._safe_eval(f, JS_ERRORS) or [])
-                        if e not in before_errs and not e.startswith("invalid: ") and ERROR_TEXT.search(e)]
+            new_errs = [] if time.time() < stale_until else \
+                [e for f in page.frames for e in (self._safe_eval(f, JS_ERRORS) or [])
+                 if e not in before_errs and not e.startswith("invalid: ") and ERROR_TEXT.search(e)]
             hard = [e for e in new_errs if re.search(r"spam|problem with your submission|invalid|not (been )?sent|rejected|went wrong|try again", e, re.I)]
             if hard:
                 res.evidence.append(hard[0][:200])
+                if any(re.search(r"e-?mail", e, re.I) for e in new_errs):
+                    return "email_rejected"
                 return "rejected"
             # CAPTCHA challenge popped up
             for f in page.frames:

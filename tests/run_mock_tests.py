@@ -29,6 +29,7 @@ SITES = {
     "india":   (8709, False, "Inventory behind a Cloudflare-style 'Just a moment...' bot check -> fail fast with a clear reason, never bypass"),
     "juliet":  (8710, True,  "Real Midland pattern: first/last share placeholder 'Enter your name'; site marks spam if first==last or submitted <1.5s after load"),
     "kilo":    (8711, False, "Real Galpin pattern: site rejects the email and re-renders the form with 'There was a problem with your submission' -> must report rejected"),
+    "lima":    (8712, True,  "Site rejects @example.com with 'email address entered is invalid' but accepts other domains -> one retry with the fallback email"),
     "echo":    (8705, True,  "Query-param SRP, form-less JS widget, two-step form (Next -> Submit)"),
 }
 LEADS = []
@@ -76,7 +77,7 @@ def main():
         if name in LEAD_BUT_UNCONFIRMED:
             ok = ok and r.status == "submitted_unconfirmed"
         if got_lead:  # lead must carry the right identity
-            ok = ok and any("Test" in b and "Lead" in b and DEFAULT_CONTACT["email"].split("@")[0] in b for b in got_lead)
+            ok = ok and any("Test" in b and "Lead" in b and "testlead" in b for b in got_lead)
         if name == "kilo":
             ok = ok and "rejected" in (r.error or "")
         if name == "india":

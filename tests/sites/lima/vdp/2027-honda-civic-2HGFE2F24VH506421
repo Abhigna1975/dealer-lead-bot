@@ -1,0 +1,16 @@
+<html><body><h1>New 2027 Honda Civic Sedan LX</h1>
+<div id="wrap"><form id="gform_25"><h3>Get More Information</h3>
+<label for="a">First Name *</label><input id="a" name="input_6"><label for="b">Last Name *</label><input id="b" name="input_7">
+<label for="c">Email *</label><input id="c" type="email" name="input_3"><label for="d">Phone *</label><input id="d" type="tel" name="input_2">
+<input type="submit" value="Send"></form></div>
+<script>
+function bind(){ document.getElementById('gform_25').onsubmit=async e=>{ e.preventDefault();
+  const d=Object.fromEntries(new FormData(e.target));
+  if (/@example\.com$/.test(d.input_3)) {   // like Galpin: reserved domain rejected, form re-rendered
+    const html=document.getElementById('wrap').innerHTML;
+    document.getElementById('wrap').innerHTML='<div class="gform_validation_errors"><h2>There was a problem with your submission. Please review the fields below.</h2></div>'+html.replace('<input type="submit"','<div class="validation_message">The email address entered is invalid.</div><input type="submit"');
+    bind(); return; }
+  const r=await fetch('/api/lead',{method:'POST',body:JSON.stringify(d)});
+  if (r.ok) location.href='/get-more-information-confirmation/?jlid=1'; }; }
+bind();
+</script></body></html>
