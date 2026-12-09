@@ -1,0 +1,15 @@
+<html><body><h1>2026 Honda Accord LX</h1><a href="#" class="ui button form-modal-button">Get Today's Offer</a>
+<div id="m" style="display:none"><form id="f">
+<label for="a">First Name *</label><input id="a" name="first_name-1489523696025" placeholder="Enter your name">
+<label for="b">Last Name *</label><input id="b" name="last_name-1489523698000" placeholder="Enter your name">
+<label for="c">Email Address *</label><input id="c" type="email" name="email-1489523700267">
+<label for="d">Phone Number *</label><input id="d" name="phone_number-1489523702720">
+<label for="e">Message</label><textarea id="e" name="comments-1489523710590"></textarea>
+<button type="submit">Send Now</button><div id="msg" class="error"></div></form></div>
+<script>
+document.querySelector('.form-modal-button').onclick=e=>{e.preventDefault();m.style.display='block'};
+const t0=Date.now();
+f.onsubmit=async e=>{e.preventDefault(); const d=Object.fromEntries(new FormData(f));
+ if(d['first_name-1489523696025']===d['last_name-1489523698000'] || Date.now()-t0<1500){ msg.innerText='We have marked your submission as spam and have not sent it through!'; return; }
+ const r=await fetch('/api/lead',{method:'POST',body:JSON.stringify(d)}); if(r.ok) f.outerHTML='<p>Thank you for your submission. We\'ll be in touch with you shortly.</p>'; };
+</script></body></html>

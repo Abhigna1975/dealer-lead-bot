@@ -27,7 +27,7 @@ from playwright.sync_api import Frame, Page, sync_playwright, Error as PWError
 DEFAULT_CONTACT = {
     "first": "Test",
     "last": "Lead",
-    "email": "testlead@example.com",
+    "email": "testlead.inquiry@mailinator.com",  # public test inbox; example.com is rejected by some sites
     "phone": "3125550123",
     "zip": "60601",
     "comments": "This is a test inquiry - please disregard. Is this vehicle still available?",
@@ -105,7 +105,7 @@ SUCCESS_TEXT = re.compile(
 )
 SUCCESS_URL = re.compile(r"thank|confirm|success|submitted", re.I)
 ERROR_TEXT = re.compile(
-    r"(is |field is )?required|please (enter|provide|correct|fill|select|complete)|invalid|not valid|"
+    r"spam|problem with your submission|not (been )?sent|rejected|(is |field is )?required|please (enter|provide|correct|fill|select|complete)|invalid|not valid|"
     r"error (occurred|submitting)|something went wrong|try again|could not be (sent|submitted)",
     re.I,
 )
@@ -716,11 +716,13 @@ class LeadBot:
             return "email"
         if t == "tel" or re.search(r"phone|\btel\b|mobile|cell", k):
             return "phone"
-        if re.search(r"full ?name|your ?name|customer ?name|contact ?name", k):
+        is_first = re.search(r"first|\bfname|given|\bf name", k)
+        is_last = re.search(r"last|\blname|surname|family|\bl name", k)
+        if re.search(r"full ?name", k) or (is_first and is_last):  # "Full Name", "First and last name"
             return "name"
-        if re.search(r"first|\bfname|given|\bf name", k):
+        if is_first:  # checked before generic placeholders such as "Enter your name"
             return "first"
-        if re.search(r"last|\blname|surname|family|\bl name", k):
+        if is_last:
             return "last"
         if re.search(r"zip|postal", k):
             return "zip"
@@ -848,8 +850,10 @@ class LeadBot:
         before_text = self._all_text(page)
         before_hits = len(SUCCESS_TEXT.findall(before_text))
         before_url = page.url
+        before_errs = {e for f in page.frames for e in (self._safe_eval(f, JS_ERRORS) or [])}
         for f in page.frames:  # start watching for confirmation messages before we click submit
             self._safe_eval(f, JS_OBSERVE, SUCCESS_TEXT.pattern)
+        page.wait_for_timeout(2500)  # many anti-spam checks reject forms submitted instantly after load/fill
         posts: list[tuple[str, int]] = []
         page.on("response", lambda r: posts.append((r.url, r.status)) if r.request.method == "POST" else None)
 
@@ -858,7 +862,7 @@ class LeadBot:
             if not self._click_submit(fr, cidx, res):
                 res.status, res.error = "failed", "could not click submit"
                 return
-            verdict = self._wait_for_verdict(page, fr, cidx, before_text, before_hits, before_url, posts, res)
+            verdict = self._wait_for_verdict(page, fr, cidx, before_text, before_hits, before_url, posts, res, before_errs=before_errs)
             if len(page.context.pages) > n_pages and verdict is None:
                 newp = page.context.pages[-1]
                 self._settle(newp)
@@ -867,6 +871,13 @@ class LeadBot:
                 res.success, res.status = True, "confirmed"
                 self._shot(page, res, "confirmed")
                 self._log(res, f"CONFIRMED: {res.evidence}")
+                return
+            if verdict == "rejected":
+                res.status = "failed"
+                res.error = f"site rejected the submission: {res.evidence[-1]}"
+                res.evidence = res.evidence[:-1]
+                self._shot(page, res, "rejected")
+                self._log(res, res.error)
                 return
             if verdict == "captcha":
                 res.status, res.error = "failed", "blocked by CAPTCHA challenge"
@@ -896,7 +907,7 @@ class LeadBot:
         return [(u, s) for u, s in posts
                 if 200 <= s < 400 and (self._same_site(u, page_url) or not TRACKER_HOST.search(urlparse(u).netloc + urlparse(u).path))]
 
-    def _wait_for_verdict(self, page, fr, cidx, before_text, before_hits, before_url, posts, res, secs=15):
+    def _wait_for_verdict(self, page, fr, cidx, before_text, before_hits, before_url, posts, res, secs=15, before_errs=frozenset()):
         deadline = time.time() + secs
         while time.time() < deadline:
             page.wait_for_timeout(1000)
@@ -922,6 +933,13 @@ class LeadBot:
                 if hits_seen:
                     res.evidence.append(f"message (appeared after submit): {hits_seen[0][:160]}")
                     return "confirmed"
+            # the site answered with an error ("invalid email", "marked as spam", "problem with your submission")
+            new_errs = [e for f in page.frames for e in (self._safe_eval(f, JS_ERRORS) or [])
+                        if e not in before_errs and not e.startswith("invalid: ") and ERROR_TEXT.search(e)]
+            hard = [e for e in new_errs if re.search(r"spam|problem with your submission|invalid|not (been )?sent|rejected|went wrong|try again", e, re.I)]
+            if hard:
+                res.evidence.append(hard[0][:200])
+                return "rejected"
             # CAPTCHA challenge popped up
             for f in page.frames:
                 if re.search(r"recaptcha/api2/bframe|hcaptcha.*challenge|challenges.cloudflare", f.url or ""):
