@@ -16,16 +16,20 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent))
 from leadbot import LeadBot, DEFAULT_CONTACT  # noqa: E402
 
-# site -> (port, expected success, what it exercises)
+# site -> (port, expected success, what it exercises); a lead must reach the server iff expected success,
+# except for sites listed in LEAD_BUT_UNCONFIRMED
 SITES = {
     "alpha":   (8701, True,  "Dealer.com-style: inline form, cookie banner, 'thank you' footer noise, newsletter + honeypot decoys"),
     "bravo":   (8702, True,  "DealerOn-style: hidden dropdown nav, promo modal, JS-rendered SRP, ePrice modal, select+consent, POST->redirect"),
     "charlie": (8703, True,  "No 'new' link on homepage (fallback path), form inside iframe, label-less fields, chat-widget decoy"),
     "delta":   (8704, False, "Server returns 500 on submit -> must NOT be reported as confirmed"),
     "foxtrot": (8706, True,  "Real Dealer Inspire pattern: 'Get More Info/Price Options' CTA, Gravity Forms labels, hidden in-form submit + replacement button outside form"),
+    "golf":    (8707, True,  "Popup injected 1.5s after CTA click; 'thank you' shows for 0.6s then the popup closes"),
+    "hotel":   (8708, False, "Lead POST succeeds but the form just disappears with no message -> must be 'submitted_unconfirmed', not success"),
     "echo":    (8705, True,  "Query-param SRP, form-less JS widget, two-step form (Next -> Submit)"),
 }
 LEADS = []
+LEAD_BUT_UNCONFIRMED = {"hotel"}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -65,8 +69,10 @@ def main():
     for name, (port, expect, desc) in SITES.items():
         r = bot.run(f"http://127.0.0.1:{port}/")
         got_lead = [b for p, b in LEADS if p == port]
-        ok = (r.success == expect) and (bool(got_lead) == expect)
-        if expect:  # lead must carry the right identity
+        ok = (r.success == expect) and (bool(got_lead) == (expect or name in LEAD_BUT_UNCONFIRMED))
+        if name in LEAD_BUT_UNCONFIRMED:
+            ok = ok and r.status == "submitted_unconfirmed"
+        if got_lead:  # lead must carry the right identity
             ok = ok and any("Test" in b and "Lead" in b and DEFAULT_CONTACT["email"].split("@")[0] in b for b in got_lead)
         passed += ok
         print(f"{'PASS' if ok else 'FAIL'}  {name:8} status={r.status:22} vdp={r.vdp_url}\n      {desc}\n      evidence={r.evidence or r.error}")

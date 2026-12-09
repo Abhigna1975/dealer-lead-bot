@@ -1,0 +1,10 @@
+<html><head><meta charset="utf-8"></head><body><h1>New 2026 Honda Civic</h1><a href="#" id="cta">I’M INTERESTED</a>
+<div id="pop" style="display:none;position:fixed;top:10%;left:20%;background:#fff;padding:20px">
+<form id="f"><label for="a">First Name *</label><input id="a" name="input_6"><label for="b">Last Name *</label><input id="b" name="input_7">
+<label for="c">Email *</label><input id="c" type="email" name="input_3"><label for="d">Phone *</label><input id="d" type="tel" name="input_2">
+<input type="submit" value="Send"></form></div>
+<script>
+cta.onclick=e=>{e.preventDefault(); setTimeout(()=>pop.style.display='block',1500)};  // popup appears late
+f.onsubmit=async e=>{e.preventDefault(); const r=await fetch('/api/lead',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(f)))});
+ if(r.ok){ pop.innerHTML='<p>Thanks for contacting us! We will get in touch with you shortly.</p>'; setTimeout(()=>pop.remove(),600); } };
+</script></body></html>

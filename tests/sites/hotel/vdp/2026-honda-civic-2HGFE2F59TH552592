@@ -1,0 +1,5 @@
+<html><body><h1>New 2026 Honda Civic</h1>
+<form id="f"><h3>Check Availability</h3><input name="first_name" placeholder="First Name"><input name="last_name" placeholder="Last Name">
+<input type="email" name="email" placeholder="Email"><input type="tel" name="phone" placeholder="Phone"><button>Check Availability</button></form>
+<script>f.onsubmit=async e=>{e.preventDefault(); const r=await fetch('/api/lead',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(f)))}); if(r.ok) f.remove(); };</script>
+</body></html>

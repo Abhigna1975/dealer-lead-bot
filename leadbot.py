@@ -90,7 +90,7 @@ VDP_HREF = [
 CTA_TEXT = re.compile(
     r"check availability|confirm availability|availability|get (an? |my |your |today'?s |best |internet )?e-?price|"
     r"\be-?price\b|request (more )?info|request (a )?quote|get (a )?quote|ask (a )?question|contact (us|dealer|seller)|"
-    r"inquire|i['’]?m interested|unlock (the )?price|get (more )?details|request (a )?price|email (us|dealer)|send (a )?message|"
+    r"inquire|i\W{0,3}m interested|unlock (the )?price|get (more )?details|request (a )?price|email (us|dealer)|send (a )?message|"
     r"lock in|today['’]?s (price|offer|deal)|more info|price options|best price|instant price|get (my|the|this|today['’]?s) (deal|price|offer)|get this offer",
     re.I,
 )
@@ -110,6 +110,10 @@ ERROR_TEXT = re.compile(
     re.I,
 )
 LEAD_CLASS = re.compile(r"form-modal|lead-?form|eprice|get-?price|request-?info|confirm-?availability|check-?availability", re.I)
+# POSTs to these hosts are analytics/ads beacons, not the lead submission
+TRACKER_HOST = re.compile(r"facebook|google|doubleclick|analytics|segment|hotjar|clarity|bing|tiktok|snapchat|pinterest|"
+                          r"linkedin|adroll|criteo|quantserve|newrelic|nr-data|sentry|datadog|optimizely|liadm|"
+                          r"demdex|omtrdc|adobedtm|cloudflareinsights|pixel|beacon|collect", re.I)
 CHAT_FRAME = re.compile(r"chat|gubagoo|carchat|podium|activengage|livep|contactatonce|messenger|intercom|drift", re.I)
 
 
@@ -288,6 +292,31 @@ JS_CTAS = "() => {" + JS_VIS + r"""
               cls: (e.className || '').toString() + ' ' + (e.id || '')});
   });
   return out;
+}"""
+
+JS_OBSERVE = r"""(pattern) => {
+  if (window.__lbObs) return true;
+  window.__lbHits = [];
+  const rx = new RegExp(pattern, 'i');
+  const chat = /chat|messenger|gubagoo|podium|livechat|intercom|drift|copilot/i;
+  window.__lbObs = new MutationObserver(ms => {
+    for (const m of ms) {
+      const nodes = m.type === 'characterData' ? [m.target.parentElement] : Array.from(m.addedNodes);
+      for (const n of nodes) {
+        if (!n) continue;
+        const el = n.nodeType === 1 ? n : n.parentElement;
+        const t = ((n.nodeType === 1 ? n.innerText : n.textContent) || '').replace(/\s+/g, ' ').trim();
+        if (!t || t.length > 500 || !rx.test(t)) continue;
+        let inChat = false;
+        for (let p = el; p; p = p.parentElement) {
+          if (chat.test((p.id || '') + ' ' + (p.className || '').toString())) { inChat = true; break; }
+        }
+        if (!inChat) window.__lbHits.push(t.slice(0, 200));
+      }
+    }
+  });
+  window.__lbObs.observe(document.documentElement, {childList: true, subtree: true, characterData: true});
+  return true;
 }"""
 
 JS_VISIBLE_TEXT = "() => (document.body ? document.body.innerText : '')"
@@ -787,6 +816,8 @@ class LeadBot:
         before_text = self._all_text(page)
         before_hits = len(SUCCESS_TEXT.findall(before_text))
         before_url = page.url
+        for f in page.frames:  # start watching for confirmation messages before we click submit
+            self._safe_eval(f, JS_OBSERVE, SUCCESS_TEXT.pattern)
         posts: list[tuple[str, int]] = []
         page.on("response", lambda r: posts.append((r.url, r.status)) if r.request.method == "POST" else None)
 
@@ -819,7 +850,7 @@ class LeadBot:
             res.form_fields_filled.update(more)
 
         self._shot(page, res, "after-submit")
-        ok_posts = [p for p in posts if 200 <= p[1] < 400]
+        ok_posts = self._lead_posts(posts, before_url)
         if res.evidence or ok_posts:
             res.status = "submitted_unconfirmed"
             res.evidence += [f"POST {u[:100]} -> {s}" for u, s in ok_posts[:3]]
@@ -827,6 +858,11 @@ class LeadBot:
         else:
             res.status, res.error = "failed", "no confirmation after submit"
         self._log(res, f"result: {res.status} {res.evidence}")
+
+    def _lead_posts(self, posts, page_url):
+        """Successful POSTs that could be the lead itself: same site or a non-tracker host (lead vendors)."""
+        return [(u, s) for u, s in posts
+                if 200 <= s < 400 and (self._same_site(u, page_url) or not TRACKER_HOST.search(urlparse(u).netloc + urlparse(u).path))]
 
     def _wait_for_verdict(self, page, fr, cidx, before_text, before_hits, before_url, posts, res, secs=15):
         deadline = time.time() + secs
@@ -848,6 +884,12 @@ class LeadBot:
                 else:
                     res.evidence.append(f"message: {new[-1]}")
                 return "confirmed"
+            # confirmation message that appeared after submit (may already be gone again)
+            for f in page.frames:
+                hits_seen = self._safe_eval(f, "() => window.__lbHits || []") or []
+                if hits_seen:
+                    res.evidence.append(f"message (appeared after submit): {hits_seen[0][:160]}")
+                    return "confirmed"
             # CAPTCHA challenge popped up
             for f in page.frames:
                 if re.search(r"recaptcha/api2/bframe|hcaptcha.*challenge|challenges.cloudflare", f.url or ""):
@@ -860,7 +902,7 @@ class LeadBot:
             if cidx >= 0:
                 gone = not self._safe_eval(fr, "(c) => { const e = document.querySelector('[data-lb-c=\"' + c + '\"]');"
                                                  " if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2; }", cidx)
-                if gone and any(200 <= s < 400 for _, s in posts) and not any("form closed" in e for e in res.evidence):
+                if gone and self._lead_posts(posts, before_url) and not any("form closed" in e for e in res.evidence):
                     res.evidence.append("form closed after successful POST")
         return None
 
