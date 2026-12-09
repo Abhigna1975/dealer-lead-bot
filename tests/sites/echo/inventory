@@ -1,0 +1,4 @@
+<html><body><h1>Inventory</h1><div id="r"></div><script>
+const t=new URLSearchParams(location.search).get('type');
+if(t==='new') document.getElementById('r').innerHTML='<a href="/vehicle-details/2025-kia-telluride-sx?vin=5XYP5DGC0SG123456">2025 Kia Telluride SX</a>';
+</script></body></html>

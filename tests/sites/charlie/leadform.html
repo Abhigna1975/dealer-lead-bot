@@ -1,0 +1,8 @@
+<html><body><div id="w"><form id="f" novalidate>
+<div><span>First Name</span><input name="fname"></div><div><span>Last Name</span><input name="lname"></div>
+<div><span>Email Address</span><input name="email_addr"></div><div><span>Phone Number</span><input name="phone_num"></div>
+<div><span>Zip Code *</span><input name="zipcode"></div><div><span>Your message</span><textarea name="msg"></textarea></div>
+<div id="err" class="error"></div><button type="submit">Send</button></form></div>
+<script>document.getElementById('f').addEventListener('submit', async e => { e.preventDefault();
+ const d = Object.fromEntries(new FormData(e.target)); if(!d.zipcode){document.getElementById('err').innerText='Zip code is required';return;}
+ const r = await fetch('/api/lead',{method:'POST',body:JSON.stringify(d)}); if(r.ok) document.getElementById('w').innerHTML='<p>Your message has been sent. A member of our team will contact you shortly.</p>'; });</script></body></html>

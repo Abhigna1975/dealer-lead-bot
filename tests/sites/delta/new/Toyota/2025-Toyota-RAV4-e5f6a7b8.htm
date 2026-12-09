@@ -1,0 +1,14 @@
+<html><body><h1>New 2025 Toyota Camry LE</h1><p>VIN 4T1DAACK1SU012345</p>
+<div id="lead"><h3>Check Availability</h3>
+<form id="f"><input name="contact.firstName" placeholder="First Name" required><input name="contact.lastName" placeholder="Last Name" required>
+<input type="email" name="contact.email" placeholder="Email" required><input type="tel" name="contact.phone" placeholder="Phone">
+<textarea name="comments" placeholder="Questions/Comments"></textarea>
+<input type="text" name="hp_website" style="display:none"><button type="submit">Check Availability</button></form></div>
+<form action="/newsletter"><p>Sign up for our newsletter</p><input type="email" name="nl"><button>Subscribe</button></form>
+<footer>Thank you for visiting Alpha Toyota</footer>
+<script>
+document.getElementById('f').addEventListener('submit', async e => { e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target)); if (d.hp_website) return;
+  const r = await fetch('/api/lead-fail', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(d)});
+  if (!r.ok) document.getElementById('lead').insertAdjacentHTML('beforeend','<p class=error>Sorry, something went wrong. Please try again.</p>'); else document.getElementById('lead').innerHTML = '<h3>Thank you! Your request has been received.</h3>'; });
+</script></body></html>

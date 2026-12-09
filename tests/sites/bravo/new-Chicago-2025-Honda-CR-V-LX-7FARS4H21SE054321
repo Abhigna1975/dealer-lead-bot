@@ -1,0 +1,10 @@
+<html><body><h1>2025 Honda Accord EX</h1>
+<button onclick="document.getElementById('m').style.display='block'">Get ePrice</button> <button>Value Your Trade</button>
+<div id="m" style="display:none;position:fixed;top:10%;left:20%;background:#fff;padding:20px;border:1px solid">
+<form method="post" action="/lead-submit">
+<label for="n">Name *</label><input id="n" name="FullName" required>
+<label for="e">Email *</label><input id="e" name="Email" required>
+<label for="p">Phone</label><input id="p" name="Phone">
+<label for="pc">Preferred contact *</label><select id="pc" name="PrefContact" required><option value="">Select...</option><option value="phone">Phone</option><option value="email">Email</option></select>
+<label><input type="checkbox" name="consent" required> I agree to the terms and consent to be contacted</label>
+<input type="submit" value="Get My ePrice"></form></div></body></html>

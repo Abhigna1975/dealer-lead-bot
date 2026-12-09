@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""
+Offline regression test: serves 5 mock dealership sites on localhost (each mimics a
+real platform pattern) and runs leadbot against each one.
+
+    python tests/run_mock_tests.py
+"""
+import json
+import sys
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent))
+from leadbot import LeadBot, DEFAULT_CONTACT  # noqa: E402
+
+# site -> (port, expected success, what it exercises)
+SITES = {
+    "alpha":   (8701, True,  "Dealer.com-style: inline form, cookie banner, 'thank you' footer noise, newsletter + honeypot decoys"),
+    "bravo":   (8702, True,  "DealerOn-style: hidden dropdown nav, promo modal, JS-rendered SRP, ePrice modal, select+consent, POST->redirect"),
+    "charlie": (8703, True,  "No 'new' link on homepage (fallback path), form inside iframe, label-less fields, chat-widget decoy"),
+    "delta":   (8704, False, "Server returns 500 on submit -> must NOT be reported as confirmed"),
+    "echo":    (8705, True,  "Query-param SRP, form-less JS widget, two-step form (Next -> Submit)"),
+}
+LEADS = []
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def guess_type(self, path):
+        return "text/html"
+
+    def translate_path(self, path):
+        p = Path(super().translate_path(path))
+        if p.is_dir() and (p / "index.html").exists():
+            return str(p / "index.html")
+        return str(p)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        if self.path.startswith("/api/lead-fail"):
+            self.send_response(500); self.end_headers(); return
+        if self.path.startswith("/api/lead"):
+            LEADS.append((self.server.server_port, body))
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+            self.wfile.write(b'{"ok":true}'); return
+        if self.path.startswith("/lead-submit"):
+            LEADS.append((self.server.server_port, body))
+            self.send_response(303); self.send_header("Location", "/thank-you.html"); self.end_headers(); return
+        self.send_response(404); self.end_headers()
+
+
+def main():
+    for name, (port, _, _) in SITES.items():
+        srv = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(ROOT / "sites" / name)))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    bot = LeadBot(DEFAULT_CONTACT, out_dir=ROOT / "mock_runs", timeout_s=120, verbose="-v" in sys.argv)
+    passed = 0
+    for name, (port, expect, desc) in SITES.items():
+        r = bot.run(f"http://127.0.0.1:{port}/")
+        got_lead = [b for p, b in LEADS if p == port]
+        ok = (r.success == expect) and (bool(got_lead) == expect)
+        if expect:  # lead must carry the right identity
+            ok = ok and any("Test" in b and "Lead" in b and DEFAULT_CONTACT["email"].split("@")[0] in b for b in got_lead)
+        passed += ok
+        print(f"{'PASS' if ok else 'FAIL'}  {name:8} status={r.status:22} vdp={r.vdp_url}\n      {desc}\n      evidence={r.evidence or r.error}")
+        if not ok:
+            print("      log:\n        " + "\n        ".join(r.log[-15:]))
+            print(f"      lead bodies: {got_lead}")
+    print(f"\n{passed}/{len(SITES)} mock scenarios behaved as expected")
+    return 0 if passed == len(SITES) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

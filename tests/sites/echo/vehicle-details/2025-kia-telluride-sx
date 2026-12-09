@@ -1,0 +1,8 @@
+<html><body><h1>2025 Kia Telluride SX</h1>
+<div class="lead-widget"><div id="s1"><p>Confirm Availability</p><input placeholder="First name" id="fn"><input placeholder="Last name" id="ln"><input type="email" placeholder="Email" id="em"><div role="button" onclick="next()">Next</div></div>
+<div id="s2" style="display:none"><input type="tel" placeholder="Mobile phone" id="ph"><button onclick="send()">Submit Request</button></div><div id="done"></div></div>
+<script>
+function next(){ if(!fn.value||!em.value) return; s1.style.display='none'; s2.style.display='block'; }
+async function send(){ if(!ph.value) return; const r=await fetch('/api/lead',{method:'POST',body:JSON.stringify({fn:fn.value,ln:ln.value,em:em.value,ph:ph.value})});
+ if(r.ok){ s2.style.display='none'; done.innerText='Thanks, '+fn.value+' '+ln.value+'! We will be in touch soon.'; } }
+</script></body></html>
