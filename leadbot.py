@@ -59,6 +59,7 @@ NEW_TEXT = [
     (r"\bnew inventory\b", 8),
     (r"\b(shop|search|browse|view) (all )?new\b", 7),
     (r"\bnew vehicles?\b", 6),
+    (r"\bnew (car |vehicle |[a-z]+ ){0,2}(inventory|vehicles|cars)\b", 7),
     (r"\bnew cars\b", 6),
     (r"^new$", 5),
 ]
@@ -89,10 +90,11 @@ VDP_HREF = [
 CTA_TEXT = re.compile(
     r"check availability|confirm availability|availability|get (an? |my |your |today'?s |best |internet )?e-?price|"
     r"\be-?price\b|request (more )?info|request (a )?quote|get (a )?quote|ask (a )?question|contact (us|dealer|seller)|"
-    r"inquire|i'?m interested|unlock (the )?price|get (more )?details|request (a )?price|email (us|dealer)|send (a )?message",
+    r"inquire|i'?m interested|unlock (the )?price|get (more )?details|request (a )?price|email (us|dealer)|send (a )?message|"
+    r"lock in|today'?s price|more info|price options|best price|instant price|get (my|the|this) (deal|price)|get this offer",
     re.I,
 )
-CTA_NEG = re.compile(r"trade|apply|financ|credit|pre-?qual|payment|calculat|test drive|schedule|chat|text us|call|share|print|compare|save", re.I)
+CTA_NEG = re.compile(r"don'?t|no thanks|track price|trade|apply|financ|credit|pre-?qual|payment|calculat|test drive|schedule|chat|text us|call|share|print|compare|save", re.I)
 
 SUCCESS_TEXT = re.compile(
     r"thank\s?you|thanks\b|has been (sent|submitted|received)|have received|we('ve| have) received|"
@@ -257,7 +259,14 @@ JS_FIELDS = "(c) => {" + JS_VIS + r"""
 JS_SUBMIT_BTNS = "(c) => {" + JS_VIS + r"""
   const root = document.querySelector('[data-lb-c="' + c + '"]');
   if (!root) return [];
-  const btns = Array.from(root.querySelectorAll('button, input[type=submit], input[type=button], [role=button], a.btn, a[class*=button]'));
+  const q = 'button, input[type=submit], input[type=button], [role=button], a.btn, a[class*=button]';
+  let btns = Array.from(root.querySelectorAll(q));
+  if (!btns.some(__vis)) {  // visible submit may be a sibling of the form inside the modal
+    for (let p = root.parentElement, i = 0; p && p !== document.body && i < 5; p = p.parentElement, i++) {
+      const near = Array.from(p.querySelectorAll(q)).filter(b => __vis(b) && /submit|send|request|get|confirm|continue/i.test(b.innerText || b.value || ''));
+      if (near.length) { btns = near; break; }
+    }
+  }
   return btns.map((b, i) => {
     b.setAttribute('data-lb-b', c + '-' + i);
     return {sel: '[data-lb-b="' + c + '-' + i + '"]', text: (b.innerText || b.value || b.getAttribute('aria-label') || '').trim().slice(0, 60),
@@ -581,7 +590,7 @@ class LeadBot:
         ctas = self._safe_eval(page.main_frame, JS_CTAS) or []
         ctas = [c for c in ctas if CTA_TEXT.search(c["text"]) and not CTA_NEG.search(c["text"])
                 and not re.match(r"^(tel|mailto|sms):", c["href"], re.I)]
-        ctas.sort(key=lambda c: (0 if re.search(r"availab|e-?price|request|quote|inquir|question", c["text"], re.I) else 1,
+        ctas.sort(key=lambda c: (0 if re.search(r"availab|e-?price|request|quote|inquir|question|more info|lock in|today'?s price", c["text"], re.I) else 1,
                                  0 if c["tag"] == "button" or not c["href"] or c["href"].startswith("#") else 1))
         self._log(res, f"lead CTAs: {[c['text'] for c in ctas[:6]]}")
         ctx = page.context
@@ -723,7 +732,7 @@ class LeadBot:
         btns = [b for b in (self._safe_eval(fr, JS_SUBMIT_BTNS, cidx) or []) if b["visible"]]
         def rank(b):
             t = b["text"].lower()
-            if re.search(r"close|cancel|back|previous|clear|reset|chat|call", t):
+            if re.search(r"close|cancel|back|previous|clear|reset|chat|call|don'?t|no thanks|skip", t):
                 return 99
             r = 10
             if b["type"] == "submit":

@@ -72,7 +72,29 @@ python tests/run_mock_tests.py        # add -v for step logs
 
 The test passes only if the server actually received a lead containing "Test", "Lead" and the test email, and the tool's verdict matches. Result: **5/5**. The suite caught two real bugs while I was building, both now fixed: "fullname" matched the last-name rule, and fields that shared a parent label overwrote each other.
 
-**Real-site testing:** _TODO: run `python leadbot.py -f urls.txt` on 10+ real dealership homepages (mix Dealer.com, Dealer Inspire, DealerOn, Sincro and independent sites) and record the results here._
+| foxtrot | Real Dealer Inspire pattern: "Get More Info/Price Options" button, Gravity Forms labels, the form's own submit button hidden and a replacement button outside the form | confirmed |
+
+**Real-site inspection (no submissions).** I opened live sites on the three biggest platforms in a browser and ran the tool's detection rules in the page console:
+
+| Site / platform | Inventory link | Vehicle links | Lead form | Fix needed |
+|---|---|---|---|---|
+| Longo Toyota / DealerOn | `/searchnew.aspx` ("Search New Inventory") ✔ | VIN in URL ✔ | "Confirm Availability" → modal with first, last, email, phone, zip and consent ✔ | none |
+| Hendrick / Dealer.com | `/new-inventory/index.htm` ("New Car Inventory") ✔ | `/new/<Make>/<year>-….htm` ✔ | only behind **"Lock In Today's Price"** | added that wording as a lead button |
+| Fisher Honda / Dealer Inspire | `/new-vehicles/` ("View All New Honda Vehicles") ✔ | `/inventory/new-…-<vin>/` ✔ | behind **"Get More Info/Price Options"**; the form's real submit is hidden and a replacement button sits outside the `<form>` | added the wording; submit search now also looks around the form |
+
+Both gaps are now covered by the `foxtrot` mock (6/6 pass).
+
+**Full end-to-end runs on real sites:** _TODO: run `python leadbot.py -f urls.txt` on 10+ real dealership homepages (mix Dealer.com, Dealer Inspire, DealerOn, Sincro and independent sites) and record the results here._
+
+## How I built this
+
+I built this with an AI coding agent (Claude) and treated it the way I would treat a fast junior engineer: I owned the spec, the constraints and the verification.
+
+- **Spec first.** I gave the agent the full assignment and fixed the hard rules up front. No hard-coded URLs, no LLM calls inside the tool, and a command-line tool only.
+- **Deterministic by design.** The AI helped write the code, but the shipped tool is plain heuristics. It's cheap, fast, repeatable and easy to debug from its logs and screenshots.
+- **Evidence over claims.** I didn't accept "it works." I required a reproducible test suite with a **negative case**: a site that errors must *not* be reported as success. On its first run that suite caught two real bugs, which were then fixed.
+- **Real-world check.** The mock suite only proves the logic, so I checked the detection rules against live sites on the three biggest dealer platforms. That found two gaps the mocks missed. I fixed both and added a mock for each, so they can't come back.
+- **Conservative reporting.** A run counts as success only when the site visibly confirms. A form that posted without a confirmation is reported separately, not counted.
 
 ## Known limitations
 

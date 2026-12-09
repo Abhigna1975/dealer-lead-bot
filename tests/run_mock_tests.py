@@ -22,6 +22,7 @@ SITES = {
     "bravo":   (8702, True,  "DealerOn-style: hidden dropdown nav, promo modal, JS-rendered SRP, ePrice modal, select+consent, POST->redirect"),
     "charlie": (8703, True,  "No 'new' link on homepage (fallback path), form inside iframe, label-less fields, chat-widget decoy"),
     "delta":   (8704, False, "Server returns 500 on submit -> must NOT be reported as confirmed"),
+    "foxtrot": (8706, True,  "Real Dealer Inspire pattern: 'Get More Info/Price Options' CTA, Gravity Forms labels, hidden in-form submit + replacement button outside form"),
     "echo":    (8705, True,  "Query-param SRP, form-less JS widget, two-step form (Next -> Submit)"),
 }
 LEADS = []
