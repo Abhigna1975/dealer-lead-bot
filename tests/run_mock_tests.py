@@ -26,6 +26,7 @@ SITES = {
     "foxtrot": (8706, True,  "Real Dealer Inspire pattern: 'Get More Info/Price Options' CTA, Gravity Forms labels, hidden in-form submit + replacement button outside form"),
     "golf":    (8707, True,  "Popup injected 1.5s after CTA click; 'thank you' shows for 0.6s then the popup closes"),
     "hotel":   (8708, False, "Lead POST succeeds but the form just disappears with no message -> must be 'submitted_unconfirmed', not success"),
+    "india":   (8709, False, "Inventory behind a Cloudflare-style 'Just a moment...' bot check -> fail fast with a clear reason, never bypass"),
     "echo":    (8705, True,  "Query-param SRP, form-less JS widget, two-step form (Next -> Submit)"),
 }
 LEADS = []
@@ -74,6 +75,8 @@ def main():
             ok = ok and r.status == "submitted_unconfirmed"
         if got_lead:  # lead must carry the right identity
             ok = ok and any("Test" in b and "Lead" in b and DEFAULT_CONTACT["email"].split("@")[0] in b for b in got_lead)
+        if name == "india":
+            ok = ok and "bot protection" in (r.error or "") and r.seconds < 60
         passed += ok
         print(f"{'PASS' if ok else 'FAIL'}  {name:8} status={r.status:22} vdp={r.vdp_url}\n      {desc}\n      evidence={r.evidence or r.error}")
         if not ok:

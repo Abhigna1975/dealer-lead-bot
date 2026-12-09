@@ -1,0 +1,11 @@
+# Real dealership homepages used for end-to-end testing (each run submits a real 'Test Lead' inquiry)
+https://www.longotoyota.com
+https://www.fisherhonda.com
+https://www.gardenstatehonda.com
+https://www.classichondaofmidland.com
+https://www.galpinhonda.com
+https://www.autoparkhonda.com
+https://www.folsomlakehonda.com
+https://www.hendrickcars.com
+https://www.beachford.com
+https://www.rich-ford.com

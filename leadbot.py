@@ -114,6 +114,8 @@ LEAD_CLASS = re.compile(r"form-modal|lead-?form|eprice|get-?price|request-?info|
 TRACKER_HOST = re.compile(r"facebook|google|doubleclick|analytics|segment|hotjar|clarity|bing|tiktok|snapchat|pinterest|"
                           r"linkedin|adroll|criteo|quantserve|newrelic|nr-data|sentry|datadog|optimizely|liadm|"
                           r"demdex|omtrdc|adobedtm|cloudflareinsights|pixel|beacon|collect", re.I)
+BOT_WALL = re.compile(r"just a moment|performing security verification|checking your browser|verify you are (a )?human|"
+                      r"attention required|access denied|request unsuccessful|incapsula|are you a robot|pardon our interruption", re.I)
 CHAT_FRAME = re.compile(r"chat|gubagoo|carchat|podium|activengage|livep|contactatonce|messenger|intercom|drift", re.I)
 
 
@@ -374,6 +376,7 @@ class LeadBot:
             homepage = "https://" + homepage
         res = Result(homepage=homepage)
         self._t0 = time.time()
+        self._walls = 0
         host = urlparse(homepage).netloc.replace(":", "_") or "site"
         self._run_dir = self.out_dir / f"{host}-{time.strftime('%Y%m%d-%H%M%S')}"
         self._run_dir.mkdir(parents=True, exist_ok=True)
@@ -422,11 +425,17 @@ class LeadBot:
         self._goto(page, res.homepage)
         self._dismiss(page)
         self._shot(page, res, "homepage")
+        if self._bot_wall(page):
+            res.status, res.error = "failed", "blocked by the site's bot protection (security check page); not bypassed by design"
+            self._log(res, res.error)
+            return
 
         # 2. new inventory
         srp = self._find_srp(page, res)
         if not srp:
-            res.status, res.error = "failed", "could not find new-vehicle inventory page"
+            if self._walls and not res.error:
+                res.error = "blocked by the site's bot protection (security check page); not bypassed by design"
+            res.status, res.error = "failed", res.error or "could not find new-vehicle inventory page"
             return
         res.srp_url, vdp_links = srp
         self._shot(page, res, "srp")
@@ -453,13 +462,18 @@ class LeadBot:
         res.error = res.error or "no usable lead form found on vehicle details pages"
 
     # ---- navigation helpers -------------------------------------------- #
-    def _goto(self, page: Page, url: str):
+    def _goto(self, page: Page, url: str) -> int | None:
+        """Navigate and let the page settle. Returns the HTTP status (None if unknown)."""
+        status = None
         try:
-            page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            resp = page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            status = resp.status if resp else None
         except PWError as e:
             if "Timeout" not in str(e):
                 raise
-        self._settle(page)
+        if status is None or status < 400:
+            self._settle(page)
+        return status
 
     @staticmethod
     def _settle(page: Page, ms: int = 6000):
@@ -488,6 +502,12 @@ class LeadBot:
             return fr.evaluate(js, arg) if arg is not None else fr.evaluate(js)
         except PWError:
             return None
+
+    def _bot_wall(self, page: Page) -> bool:
+        info = self._safe_eval(page.main_frame, "() => { const t = document.body ? document.body.innerText : '';"
+                                                " return {head: (document.title + ' | ' + t).slice(0, 600), n: t.length}; }") or {}
+        # interstitials are short pages; a long page that merely mentions 'access denied' is not one
+        return bool(BOT_WALL.search(info.get("head", ""))) and info.get("n", 10**6) < 1500
 
     @staticmethod
     def _same_site(a: str, b: str) -> bool:
@@ -538,8 +558,20 @@ class LeadBot:
                 continue
             tried.add(url)
             self._log(res, f"try SRP {url}")
-            self._goto(page, url)
+            status = self._goto(page, url)
+            if status and status >= 400 and status not in (403, 429, 503):  # 403/429/503 may be a bot check page
+                self._log(res, f"  HTTP {status}, skipping")
+                continue
             self._dismiss(page)
+            if self._bot_wall(page):
+                walls = getattr(self, "_walls", 0) + 1
+                self._walls = walls
+                self._log(res, "  security check page (bot protection) instead of inventory")
+                self._shot(page, res, "bot-wall")
+                if walls >= 2:
+                    res.error = "blocked by the site's bot protection (security check page); not bypassed by design"
+                    return None
+                continue
             vdps = self._find_vdp_links(page)
             if vdps:
                 self._log(res, f"SRP ok: {page.url} ({len(vdps)} vehicle links)")
